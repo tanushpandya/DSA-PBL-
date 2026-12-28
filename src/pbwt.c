@@ -1,7 +1,7 @@
 #include "pbwt_internal.h"
 
-PbwtStatus pbwt_step(const uint8_t *alleles, size_t rows, size_t site, PbwtColumn current,
-                     PbwtColumn next) {
+PbwtStatus pbwt_step_traced(const uint8_t *alleles, size_t rows, size_t site, PbwtColumn current,
+                            PbwtColumn next, PbwtStepEventSink sink, void *context) {
     size_t zeros = 0;
     for (size_t row = 0; row < rows; row++) {
         if (alleles[row] > 1) {
@@ -23,10 +23,30 @@ PbwtStatus pbwt_step(const uint8_t *alleles, size_t rows, size_t site, PbwtColum
             }
         }
         uint8_t allele = alleles[row];
+        size_t new_div = divergence[allele];
         size_t target = position[allele]++;
         next.order[target] = row;
-        next.divergence[target] = divergence[allele];
+        next.divergence[target] = new_div;
         divergence[allele] = 0;
+
+        if (sink != NULL) {
+            PbwtStepEvent event = {
+                .rank = rank,
+                .row = row,
+                .old_divergence = boundary,
+                .allele = allele,
+                .target_rank = target,
+                .new_divergence = new_div,
+                .running_p = divergence[0],
+                .running_q = divergence[1],
+            };
+            sink(&event, context);
+        }
     }
     return PBWT_OK;
+}
+
+PbwtStatus pbwt_step(const uint8_t *alleles, size_t rows, size_t site, PbwtColumn current,
+                     PbwtColumn next) {
+    return pbwt_step_traced(alleles, rows, site, current, next, NULL, NULL);
 }

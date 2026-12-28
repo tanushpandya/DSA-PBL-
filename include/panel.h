@@ -23,6 +23,9 @@ typedef struct {
 /* Load into an empty panel from path. The caller frees the allele buffer on success. */
 PbwtStatus panel_load(HaplotypePanel *panel, const char *path);
 
+/* Load into an empty panel from an in-memory text buffer. The caller frees alleles. */
+PbwtStatus panel_load_buffer(HaplotypePanel *panel, const char *data, size_t size);
+
 /* Read the panel at path, or exit on error. The caller frees panel->alleles. */
 void panel_read(HaplotypePanel *panel, const char *path);
 
