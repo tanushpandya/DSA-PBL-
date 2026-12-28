@@ -76,7 +76,7 @@ def check_traces():
 
 def check_loader_and_menu():
     manual = FIXTURES / "panel.txt"
-    golden = manual.read_bytes()
+    golden = manual.read_bytes().replace(b"\r\n", b"\n")
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "panel with spaces.txt"
         invalid = read_tsv(EDGE / "invalid-panels.tsv")

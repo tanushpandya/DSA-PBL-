@@ -6,11 +6,12 @@ MATCH_SOURCES := src/panel.c src/pbwt.c src/query.c bench/brute_force.c
 HEADERS := $(wildcard include/*.h) src/pbwt_internal.h bench/brute_force.h
 INCLUDES := -Iinclude -Ibench -Isrc
 
-.PHONY: help panel-menu benchmark sample-gen test format format-check test-fixtures
+.PHONY: help panel-menu benchmark sample-gen studio-api test format format-check test-fixtures
 help:
 	@printf '%s\n' 'make panel-menu    Build the PBWT CLI' \
 		'make benchmark     Build the correctness and timing driver' \
 		'make sample-gen    Build the synthetic panel generator' \
+		'make studio-api    Build the PBWT Studio C JSON backend' \
 		'make test          Run the C and Python regression checks' \
 		'make format        Format C sources and headers' \
 		'make format-check  Check formatting without editing files' \
@@ -19,6 +20,11 @@ help:
 panel-menu: build/pbwt
 benchmark: build/benchmark
 sample-gen: build/sample-gen
+studio-api: build/pbwt-studio-api
+
+build/pbwt-studio-api: src/studio_api.c src/studio_json.c src/top_k.c src/tree.c src/number.c $(MATCH_SOURCES) $(HEADERS) src/studio_json.h
+	mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) $(LDFLAGS) -o $@ $(filter %.c,$^) $(LDLIBS)
 
 build/pbwt: src/main.c src/top_k.c src/tree.c src/number.c $(MATCH_SOURCES) $(HEADERS)
 	mkdir -p $(@D)

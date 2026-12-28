@@ -1,4 +1,72 @@
-# PBWT-Implementation-in-C
+# PBWT-Implementation-in-C & PBWT Studio
+
+## PBWT Studio — Haplotype Similarity Analysis (Interactive GUI)
+
+**PBWT Studio** extends our C11 Positional Burrows–Wheeler Transform (PBWT) project into an interactive scientific workstation designed for our RVCE Semester III Data Structures (`IS233AI`) SEE practical evaluation. All data structures and algorithms continue to execute strictly in C, while the Node.js bridge (`server/server.mjs`) and React + TypeScript + Vite frontend (`frontend/`) provide step-by-step visualization and live memory/array inspection.
+
+### Quick Launch (Classroom / Demo Ready)
+
+**Prerequisites:** A C11 compiler (`gcc` / `clang`) and Node.js 18+.
+
+#### Windows (PowerShell)
+```powershell
+.\launch.ps1
+```
+This automatically locates `gcc` (including MSYS2 `C:\msys64\ucrt64\bin`), compiles `build/pbwt-studio-api.exe` and `build/pbwt.exe`, installs/builds the frontend if needed, starts the localhost server at `http://127.0.0.1:4173`, and opens the browser.
+
+#### Linux / macOS
+```sh
+chmod +x launch.sh
+./launch.sh
+```
+Then open `http://127.0.0.1:4173`.
+
+#### Development Mode (Optional Hot Reload)
+```sh
+# Terminal 1: compile C backend & start API bridge on :4173
+make studio-api
+node server/server.mjs
+
+# Terminal 2: start Vite dev server on :5173 (proxies /api to :4173)
+npm --prefix frontend run dev
+```
+
+### PBWT Studio Architecture & C Source Mapping
+
+| GUI Module | What It Demonstrates | C Source & Structures |
+| --- | --- | --- |
+| **Overview** | Active dataset summary, panel preview, and compact cards for PBWT Arrays, Min-Heap, Distance Matrix, and Similarity Tree | `HaplotypePanel`, `PbwtColumn`, `MatchHeap`, `Distances`, `TreeNode` |
+| **Dataset Lab** | Manual binary editor, all 16 bundled fixtures, custom `.txt` upload, C synthetic generator, and interactive `index = site * row_count + row` 1D memory grid | `src/panel.c` (`panel_load_buffer`), `include/panel.h`, `tools/sample_gen.c` |
+| **PBWT Arrays** | Step-by-step stable partitioning (`0`s before `1`s), `current` / `next` buffer swapping (`O(M)` space), running divergence trackers, and rank-by-rank micro-steps | `src/pbwt.c` (`pbwt_step_traced`), `src/pbwt_internal.h` (`PbwtColumn`) |
+| **Match Explorer** | Callback-streamed maximal exact matches (`PbwtMatchSink`), filtering, pagination, sequence alignment view, and maximality boundary proof | `src/query.c` (`pbwt_find_matches`), `bench/brute_force.c`, `include/pbwt.h` (`PbwtMatch`) |
+| **Top-K Heap** | Synchronized binary tree + contiguous array view of `MatchHeap`, animated `INSERT`, `SIFT_UP_SWAP`, `ROOT_COMPARE`, `ROOT_REPLACE`, `SIFT_DOWN_SWAP`, `REJECT`, `FINAL_POP` | `src/top_k.c` (`top_k_find_matches_traced`, `MatchHeap`), `include/top_k.h` |
+| **Nearest Match** | Callback-based `O(1)` best-match tracking (`keep_nearest()`) with tie-breaking trace (does not use heap or k-NN) | `src/main.c` (`NearestMatch`), `src/query.c` |
+| **Similarity Tree** | `M × M` pairwise distance matrix (`1 - longest_run / W`), animated average-linkage clustering, zoomable SVG dendrogram, and `TreeNode[2M - 1]` table | `src/tree.c` (`haplotype_tree_compute_traced`, `Distances`), `include/tree.h` (`TreeNode`) |
+| **Benchmarks** | Supporting runtime & operation-count comparison (`clock_gettime` inside C) plus historical `500`/`5,000`/`50,000` report results | `bench/benchmark.c`, `bench/brute_force.c`, `report/benchmark.txt` |
+| **DS Inspector** | Collapsible side drawer showing actual C struct declarations from repository files alongside live runtime values | `GET /api/inspector` reading `include/*.h`, `src/*.c`, `bench/*.h` |
+
+### Studio API Endpoints (`server/server.mjs` → `build/pbwt-studio-api`)
+
+- `GET /api/health` — Backend binary and static build status
+- `GET /api/fixtures` & `GET /api/fixtures/:id` — Bundled repository fixtures validated in C
+- `GET /api/inspector` — Live C struct declarations extracted from repo source files
+- `GET /api/historical-benchmarks` — Recorded measurements from `report/benchmark.txt`
+- `POST /api/dataset/validate` & `POST /api/dataset/generate` — Panel validation & synthetic generation in C
+- `POST /api/pbwt/trace` — Instrumented `pbwt_step_traced()` frames (bounded to `M <= 128`, 64-marker windows)
+- `POST /api/matches` — Paginated `pbwt_find_matches()` / `brute_force_find_matches()` results
+- `POST /api/top-k` — Instrumented `MatchHeap` trace events & final sorted Top-K output
+- `POST /api/nearest` — Callback best-match replacement trace
+- `POST /api/tree` — Distance matrix, merge steps, and `TreeNode` array (`M <= 64`)
+- `POST /api/benchmark` — Multi-repetition C timing, verification, and operation counters
+
+### Known Studio Visualization Limits & Troubleshooting
+
+- **Visualization Bounds:** Step-by-step PBWT animation is capped at `M <= 128` haplotypes and 64-marker windows (`windowEnd - windowStart <= 64`) to keep browser traces responsive; Similarity Tree clustering is capped at `M <= 64` due to `O(M²)` distance matrix and `O(M³)` merge complexity. Larger panels run cleanly in **Match Explorer** and **Benchmarks**.
+- **Scope:** Accepts normalized `M N` binary haplotype panels (`0` / `1` alleles). It does not parse raw `.vcf` files directly or perform clinical genomic interpretation.
+- **Windows `gcc` not on PATH:** `launch.ps1` checks `C:\msys64\ucrt64\bin\gcc.exe` automatically. If GCC is installed elsewhere, add its `bin` folder to `PATH`.
+- **Port 4173 already in use:** Pass a custom port: `.\launch.ps1 -Port 4180` (or `PORT=4180 ./launch.sh`).
+
+---
 
 ## Project goal
 

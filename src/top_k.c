@@ -7,7 +7,30 @@ typedef struct {
     size_t capacity;
     size_t limit;
     bool allocation_failed;
+    HeapTraceSink trace_sink;
+    void *trace_context;
+    bool trace_active;
 } MatchHeap;
+
+static void emit_heap_event(MatchHeap *heap, HeapEventType type, const PbwtMatch *incoming,
+                            size_t index_a, size_t index_b) {
+    if (!heap->trace_active || heap->trace_sink == NULL) {
+        return;
+    }
+    HeapTraceEvent event = {
+        .type = type,
+        .incoming = incoming != NULL ? *incoming : (PbwtMatch){0},
+        .index_a = index_a,
+        .index_b = index_b,
+        .count = heap->count,
+        .capacity = heap->capacity,
+        .limit = heap->limit,
+        .snapshot = heap->matches,
+    };
+    if (!heap->trace_sink(&event, heap->trace_context)) {
+        heap->trace_active = false;
+    }
+}
 
 /* A negative result means the left match ranks lower. */
 static int compare_matches(const void *left, const void *right) {
@@ -30,22 +53,22 @@ static int compare_matches(const void *left, const void *right) {
     return 0;
 }
 
-static void sift_up(MatchHeap *heap, size_t index) {
-    PbwtMatch match = heap->matches[index];
+static void sift_up(MatchHeap *heap, size_t index, const PbwtMatch *incoming) {
     while (index > 0) {
         size_t parent = (index - 1) / 2;
-        if (compare_matches(&match, &heap->matches[parent]) >= 0) {
+        if (compare_matches(&heap->matches[index], &heap->matches[parent]) >= 0) {
             break;
         }
+        PbwtMatch tmp = heap->matches[index];
         heap->matches[index] = heap->matches[parent];
+        heap->matches[parent] = tmp;
+        emit_heap_event(heap, HEAP_EVT_SIFT_UP_SWAP, incoming, index, parent);
         index = parent;
     }
-    heap->matches[index] = match;
 }
 
-static void sift_down(MatchHeap *heap) {
+static void sift_down(MatchHeap *heap, const PbwtMatch *incoming) {
     size_t index = 0;
-    PbwtMatch match = heap->matches[0];
     while (index < heap->count / 2) {
         size_t child = index * 2 + 1;
         size_t right = child + 1;
@@ -53,13 +76,15 @@ static void sift_down(MatchHeap *heap) {
             compare_matches(&heap->matches[right], &heap->matches[child]) < 0) {
             child = right;
         }
-        if (compare_matches(&match, &heap->matches[child]) <= 0) {
+        if (compare_matches(&heap->matches[index], &heap->matches[child]) <= 0) {
             break;
         }
+        PbwtMatch tmp = heap->matches[index];
         heap->matches[index] = heap->matches[child];
+        heap->matches[child] = tmp;
+        emit_heap_event(heap, HEAP_EVT_SIFT_DOWN_SWAP, incoming, index, child);
         index = child;
     }
-    heap->matches[index] = match;
 }
 
 static bool grow_heap(MatchHeap *heap) {
@@ -86,10 +111,16 @@ static bool grow_heap(MatchHeap *heap) {
 
 static bool collect_match(const PbwtMatch *match, void *context) {
     MatchHeap *heap = context;
+    emit_heap_event(heap, HEAP_EVT_INCOMING, match, 0, 0);
+
     if (heap->count == heap->limit) {
+        emit_heap_event(heap, HEAP_EVT_ROOT_COMPARE, match, 0, 0);
         if (compare_matches(match, &heap->matches[0]) > 0) {
             heap->matches[0] = *match;
-            sift_down(heap);
+            emit_heap_event(heap, HEAP_EVT_ROOT_REPLACE, match, 0, 0);
+            sift_down(heap, match);
+        } else {
+            emit_heap_event(heap, HEAP_EVT_REJECT, match, 0, 0);
         }
         return true;
     }
@@ -100,17 +131,25 @@ static bool collect_match(const PbwtMatch *match, void *context) {
     }
     size_t index = heap->count++;
     heap->matches[index] = *match;
-    sift_up(heap, index);
+    emit_heap_event(heap, HEAP_EVT_INSERT, match, index, 0);
+    sift_up(heap, index, match);
     return true;
 }
 
-PbwtStatus top_k_find_matches(PbwtMatcher matcher, const HaplotypePanel *panel, size_t min_length,
-                              size_t k, PbwtMatchSink sink, void *context) {
+PbwtStatus top_k_find_matches_traced(PbwtMatcher matcher, const HaplotypePanel *panel,
+                                     size_t min_length, size_t k, PbwtMatchSink sink,
+                                     void *context, HeapTraceSink trace_sink,
+                                     void *trace_context) {
     if (matcher == NULL || panel == NULL || min_length == 0 || k == 0 || sink == NULL) {
         return PBWT_INVALID_INPUT;
     }
 
-    MatchHeap heap = {.limit = k};
+    MatchHeap heap = {
+        .limit = k,
+        .trace_sink = trace_sink,
+        .trace_context = trace_context,
+        .trace_active = trace_sink != NULL,
+    };
     PbwtStatus status = matcher(panel, min_length, collect_match, &heap);
     if (heap.allocation_failed) {
         status = PBWT_OUT_OF_MEMORY;
@@ -120,6 +159,7 @@ PbwtStatus top_k_find_matches(PbwtMatcher matcher, const HaplotypePanel *panel, 
             qsort(heap.matches, heap.count, sizeof *heap.matches, compare_matches);
         }
         for (size_t i = heap.count; i > 0; i--) {
+            emit_heap_event(&heap, HEAP_EVT_FINAL_POP, &heap.matches[i - 1], i - 1, 0);
             if (!sink(&heap.matches[i - 1], context)) {
                 status = PBWT_STOPPED;
                 break;
@@ -128,4 +168,9 @@ PbwtStatus top_k_find_matches(PbwtMatcher matcher, const HaplotypePanel *panel, 
     }
     free(heap.matches);
     return status;
+}
+
+PbwtStatus top_k_find_matches(PbwtMatcher matcher, const HaplotypePanel *panel, size_t min_length,
+                              size_t k, PbwtMatchSink sink, void *context) {
+    return top_k_find_matches_traced(matcher, panel, min_length, k, sink, context, NULL, NULL);
 }

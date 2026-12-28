@@ -1,2 +1,11 @@
 output/pdf/pbwt-developer-two-guide.pdf
 /build/
+node_modules/
+frontend/node_modules/
+frontend/dist/
+.env
+.env.*
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
