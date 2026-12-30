@@ -40,12 +40,11 @@ A match is **aligned**. Compare marker 2 with marker 2 in another row. A **maxim
 
 | Open this | Find this first | Question to answer |
 |---|---|---|
-| [main.c](../src/main.c) | `run_command()`, then `print_matches()` | Where do the inputs go, and who prints the result? |
-| [panel.h](../include/panel.h), [panel.c](../src/panel.c) | `HaplotypePanel`, `panel_load()` | Where is an allele stored, and who frees the buffer? |
-| [pbwt.h](../include/pbwt.h), [brute_force.c](../bench/brute_force.c) | `PbwtMatchSink`, `brute_force_find_matches()` | When is a run ready to emit? |
-| [pbwt.c](../src/pbwt.c), [query.c](../src/query.c) | `pbwt_step()`, `report_matches()`, `report_block()` | How does row order tell us which pairs can match? |
-| [top_k.c](../src/top_k.c), [tree.c](../src/tree.c) | `collect_match()`, `record_distance()`, `cluster()` | How can the same match stream serve different features? |
-| [benchmark.c](../bench/benchmark.c), [sample_gen.c](../tools/sample_gen.c) | `check_matches()`, `time_matches()`, generator `main()` | How do we make a comparison repeatable and fair? |
+| [main.c](../c/cli/pbwt_cli.c) | `run_command()`, then `print_matches()` | Where do the inputs go, and who prints the result? |
+| [panel.h](../c/core/panel.h), [panel.c](../c/core/panel.c) | `HaplotypePanel`, `panel_load()` | Where is an allele stored, and who frees the buffer? |
+| [matching.h](../c/core/matching.h), [matching.c](../c/core/matching.c) | `pbwt_step()`, `pbwt_find_matches()`, `brute_force_find_matches()` | How does PBWT find runs, and how does direct pair scanning provide a reference? |
+| [top_k.c](../c/core/top_k.c), [tree.c](../c/core/tree.c) | `collect_match()`, `record_distance()`, `cluster()` | How can the same match stream serve different features? |
+| [benchmark.c](../c/cli/benchmark.c), [sample_gen.c](../c/cli/sample_gen.c) | `check_matches()`, `time_matches()`, generator `main()` | How do we make a comparison repeatable and fair? |
 
 ## 2. Follow the CLI and the panel loader
 
@@ -62,7 +61,7 @@ argv[4] = 2
 argc    = 5
 ```
 
-The first branch in `run_command()` validates the argument count before reading the later arguments, uses [`parse_size()`](../src/number.c) to parse `L`, and stores the function `pbwt_find_matches` in the `matcher` variable. The optional sixth argument is `K`. An internal `k` of zero selects full output. A user-supplied `K` must be positive.
+The first branch in `run_command()` validates the argument count before reading the later arguments, uses [`parse_size()`](../c/cli/number.c) to parse `L`, and stores the function `pbwt_find_matches` in the `matcher` variable. The optional sixth argument is `K`. An internal `k` of zero selects full output. A user-supplied `K` must be positive.
 
 With no arguments, `main()` enters the menu's `do ... while` loop. Options 1 and 2 choose a path, and option 3 chooses a path and requests top-K results. The menu uses PBWT for both full and top-K output. In the batch command, you can explicitly choose `pbwt` or `brute`.
 
@@ -99,7 +98,7 @@ The loader checks that each dimension is positive, that their product fits, and 
 
 ## 3. Understand the callback through brute force
 
-The interface in [pbwt.h](../include/pbwt.h) lets the two algorithms hand results to the same callers. The key types are:
+The interface in [matching.h](../c/core/matching.h) lets the two algorithms hand results to the same callers. The key types are:
 
 ```c
 typedef struct {
@@ -117,11 +116,11 @@ matcher(panel, length, print_match, stdout);
 
 Here `print_match` is a function passed as an argument, and `stdout` is its context. Inside the callback, `FILE *output = context;` recovers that pointer. The benchmark count callback instead receives a `size_t *`. The matcher simply forwards the pointer.
 
-The match pointer is valid **during that callback**. `emit_match()` in `query.c` makes a local `PbwtMatch` and passes its address to the sink. To keep the result after the callback, copy the struct with `*match`, as the heap does. The Boolean return is part of the contract. Returning `false` stops the matcher, which returns `PBWT_STOPPED`.
+The match pointer is valid **during that callback**. `emit_match()` in `matching.c` makes a local `PbwtMatch` and passes its address to the sink. To keep the result after the callback, copy the struct with `*match`, as the heap does. The Boolean return is part of the contract. Returning `false` stops the matcher, which returns `PBWT_STOPPED`.
 
 ### Reconstruct the pair scan
 
-Open [brute_force.c](../bench/brute_force.c). The outer loops visit `(0, 1)`, `(0, 2)`, and `(1, 2)`. Starting the inner row at `row_a + 1` covers every unordered pair exactly once.
+Open [matching.c](../c/core/matching.c). The outer loops visit `(0, 1)`, `(0, 2)`, and `(1, 2)`. Starting the inner row at `row_a + 1` covers every unordered pair exactly once.
 
 The innermost loop tracks `start`. The invariant is **all markers in `[start, site)` agree for the current pair**. When the current alleles agree, move to the next marker. At a mismatch, `site` is the exclusive end of the run. If `site - start >= L`, emit it. Then set `start = site + 1` to begin after the mismatching marker. If fewer than `L` markers remain, the loop can stop for that pair.
 
@@ -139,7 +138,7 @@ diff -u \
 
 ## 4. Derive the PBWT update before reading the query code
 
-The two arrays in [pbwt_internal.h](../src/pbwt_internal.h) describe one prefix boundary:
+The two arrays in [matching.h](../c/core/matching.h) describe one prefix boundary:
 
 - `order[rank]` gives the original row ID at that rank. A **rank** is a place in the current sorted order and can change at every marker.
 - `divergence[rank]` gives the starting marker of the common suffix between `order[rank - 1]` and `order[rank]`. This applies for `rank > 0`. Rank 0 has no left neighbor and its divergence is a sentinel.
@@ -207,7 +206,7 @@ make build/check-core
 
 ## 5. Turn PBWT state into match records
 
-Open [query.c](../src/query.c). Read the three functions below in order. They answer different questions.
+Open [matching.c](../c/core/matching.c). Read the three functions below in order. They answer different questions.
 
 ### `pbwt_find_matches()` moves from marker to marker
 
@@ -264,14 +263,14 @@ Expect `(0, 1, 0, 2)`. Three records involve row 0 and tie on length. Row 1 wins
 
 ### Top K with the binary min-heap in `top_k.c`
 
-Look at [top_k.h](../include/top_k.h) first. `PbwtMatcher` is a pointer to a function with the parameters both matchers share. That means `top_k_find_matches()` can run either algorithm without duplicating heap code. Notice the two callbacks:
+Look at [top_k.h](../c/core/top_k.h) first. `PbwtMatcher` is a pointer to a function with the parameters both matchers share. That means `top_k_find_matches()` can run either algorithm without duplicating heap code. Notice the two callbacks:
 
 ```text
 matcher → collect_match → heap
 finished heap → caller's sink → output
 ```
 
-Inside [top_k.c](../src/top_k.c), the heap array stores at most `K` records. The **weakest retained record** is at index 0. The parent of index `i > 0` is `(i - 1) / 2`, and its children are `2*i + 1` and `2*i + 2` when they fit. Each parent ranks at most as strong as its children. The whole array therefore needs sorting for a strongest-first display, even though the weakest record is always immediately available.
+Inside [top_k.c](../c/core/top_k.c), the heap array stores at most `K` records. The **weakest retained record** is at index 0. The parent of index `i > 0` is `(i - 1) / 2`, and its children are `2*i + 1` and `2*i + 2` when they fit. Each parent ranks at most as strong as its children. The whole array therefore needs sorting for a strongest-first display, even though the weakest record is always immediately available.
 
 - While there is room, copy the incoming match to the next free slot and use `sift_up()` to restore the heap order.
 - Once full, compare the incoming match with the root. If it is stronger, replace the root and use `sift_down()`. Otherwise keep the current records.
@@ -296,7 +295,7 @@ Heap selection uses at most `O(K)` extra storage and at most logarithmic work fo
 
 ### Haplotype tree with average linkage in `tree.c`
 
-Open [tree.c](../src/tree.c) and follow `haplotype_tree_write()` → `record_distance()` → `cluster()` → `print_node()`.
+Open [tree.c](../c/core/tree.c) and follow `haplotype_tree_write()` → `record_distance()` → `cluster()` → `print_node()`.
 
 1. **Take a window.** If the command requests `[start, end)`, the code builds a small `HaplotypePanel` struct whose allele pointer begins at `panel->alleles + start * rows`. That pointer borrows the original storage. Column-major layout makes the selected columns contiguous, so no copy is needed. Free only the original panel buffer when you are done.
 2. **Build a distance matrix.** Call PBWT with `L = 1` so every nonempty run in the window reaches the callback. Start each pair at distance 1 and retain its smallest observed distance, `1 - run_length / window_length`. A smaller distance represents a longer run. Store both `d[a,b]` and `d[b,a]`.
@@ -326,7 +325,7 @@ This is a tree of similarity under the chosen score. The implementation scans th
 
 ### Correctness and timing are two different runs
 
-[benchmark.c](../bench/benchmark.c) uses a growable `MatchList` in `check_matches()`. Its callback appends each record by value. When the array fills, capacity grows using `realloc()`. The return value goes into a temporary pointer so a failed allocation leaves the old pointer available for cleanup. The driver sorts both lists by the same four fields and compares each record. Two matchers can report the same count while producing different intervals, so count equality alone cannot prove exact agreement.
+[benchmark.c](../c/cli/benchmark.c) uses a growable `MatchList` in `check_matches()`. Its callback appends each record by value. When the array fills, capacity grows using `realloc()`. The return value goes into a temporary pointer so a failed allocation leaves the old pointer available for cleanup. The driver sorts both lists by the same four fields and compares each record. Two matchers can report the same count while producing different intervals, so count equality alone cannot prove exact agreement.
 
 ```sh
 ./build/benchmark check tests/fixtures/panel-64x512.txt 16
@@ -343,7 +342,7 @@ The matcher time excludes panel loading. Peak RSS measures the **whole process**
 
 ### Generate another small panel
 
-[tools/sample_gen.c](../tools/sample_gen.c) generates eight binary ancestor rows using a seeded pseudorandom generator. For each output row and each block of 64 markers, it picks an ancestor and copies its bits with occasional flips of about 2%. The same dimensions and seed give the same file.
+[c/cli/sample_gen.c](../c/cli/sample_gen.c) generates eight binary ancestor rows using a seeded pseudorandom generator. For each output row and each block of 64 markers, it picks an ancestor and copies its bits with occasional flips of about 2%. The same dimensions and seed give the same file.
 
 ```sh
 ./build/sample-gen 20 128 2014 > build/study-panel.txt
@@ -372,10 +371,10 @@ make format-check
 | Test file | What to look at if it fails |
 |---|---|
 | [check_fixtures.py](../tests/check_fixtures.py) | The expected data and the independent Python references. One scans pairs directly, and the other derives each PBWT order by literally sorting reversed prefixes. |
-| [check_core.c](../tests/check_core.c) | The C matcher logic or callback contract. It compares both C matchers over 19,800 exhaustive panel-and-threshold combinations and additional seeded panels. |
+| [check_core.c](../tests/check_core.c) | It checks every PBWT marker step against a stable-partition reference, recomputes adjacent shared-suffix starts, then compares both C matchers over exhaustive and seeded panels. |
 | [check_cli.py](../tests/check_cli.py) | Saved order and divergence traces, parsing, TSV output, heap ranking, nearest matches, trees, or benchmark and generator integration. |
 
-When debugging, start by finding **the first wrong prefix** in the trace. If the order or divergence is already wrong, look in `pbwt_step()`. If the arrays are right and a run is absent, check its block threshold, the next allele, and the final-marker condition in `query.c`. If full results are right and top K is wrong, trace the comparator and root replacement in `top_k.c`.
+When debugging, start by finding **the first wrong prefix** in the trace. If the order or divergence is already wrong, look in `pbwt_step()`. If the arrays are right and a run is absent, check its block threshold, the next allele, and the final-marker condition in `matching.c`. If full results are right and top K is wrong, trace the comparator and root replacement in `top_k.c`.
 
 ### Try a case you made yourself
 

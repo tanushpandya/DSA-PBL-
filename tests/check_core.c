@@ -1,5 +1,4 @@
-#include "brute_force.h"
-#include "pbwt_internal.h"
+#include "matching.h"
 #include "top_k.h"
 #include <assert.h>
 #include <stdlib.h>
@@ -51,6 +50,59 @@ static void compare_matchers(const HaplotypePanel *panel, size_t length) {
     }
 }
 
+static size_t common_suffix_start(const HaplotypePanel *panel, size_t row_a, size_t row_b,
+                                  size_t site) {
+    size_t start = site + 1;
+    while (start > 0 && panel->alleles[(start - 1) * panel->row_count + row_a] ==
+                            panel->alleles[(start - 1) * panel->row_count + row_b]) {
+        start--;
+    }
+    return start;
+}
+
+/* Check each PBWT step against a direct stable-partition reference. */
+static void check_pbwt_order(const HaplotypePanel *panel) {
+    size_t rows = panel->row_count;
+    size_t *work = calloc(4 * rows, sizeof *work);
+    size_t *expected_order = malloc(rows * sizeof *expected_order);
+    assert(work != NULL && expected_order != NULL);
+
+    PbwtColumn current = {work, work + rows};
+    PbwtColumn next = {work + 2 * rows, work + 3 * rows};
+    for (size_t row = 0; row < rows; row++) {
+        current.order[row] = row;
+    }
+
+    for (size_t site = 0; site < panel->site_count; site++) {
+        size_t target = 0;
+        for (uint8_t allele = 0; allele <= 1; allele++) {
+            for (size_t rank = 0; rank < rows; rank++) {
+                size_t row = current.order[rank];
+                if (panel->alleles[site * rows + row] == allele) {
+                    expected_order[target++] = row;
+                }
+            }
+        }
+        assert(target == rows);
+        assert(pbwt_step(panel->alleles + site * rows, rows, site, current, next) == PBWT_OK);
+        for (size_t rank = 0; rank < rows; rank++) {
+            assert(next.order[rank] == expected_order[rank]);
+            if (rank > 0) {
+                size_t expected_divergence =
+                    common_suffix_start(panel, next.order[rank - 1], next.order[rank], site);
+                assert(next.divergence[rank] == expected_divergence);
+            }
+        }
+
+        PbwtColumn previous = current;
+        current = next;
+        next = previous;
+    }
+
+    free(expected_order);
+    free(work);
+}
+
 static void check_exhaustive(void) {
     size_t panels = 0;
     size_t cases = 0;
@@ -63,6 +115,7 @@ static void check_exhaustive(void) {
                 for (size_t i = 0; i < cells; i++) {
                     alleles[i] = (uint8_t)((bits >> i) & 1);
                 }
+                check_pbwt_order(&panel);
                 for (size_t length = 1; length <= sites + 1; length++) {
                     compare_matchers(&panel, length);
                     cases++;
@@ -71,7 +124,9 @@ static void check_exhaustive(void) {
             }
         }
     }
-    printf("Compared both C matchers on %zu panels and %zu thresholds.\n", panels, cases);
+    printf("Checked PBWT order/divergence and compared both matchers on %zu panels and %zu "
+           "thresholds.\n",
+           panels, cases);
 }
 
 static void check_random(void) {
@@ -86,11 +141,12 @@ static void check_random(void) {
             unsigned bias = 1 + (unsigned)(trial % 7);
             alleles[i] = (uint8_t)((state >> 29) < bias);
         }
+        check_pbwt_order(&panel);
         for (size_t length = 1; length <= sites + 1; length++) {
             compare_matchers(&panel, length);
         }
     }
-    puts("Compared both C matchers on 256 seeded panels with varied allele frequencies.");
+    puts("Checked PBWT order/divergence and compared both matchers on 256 seeded panels.");
 }
 
 static void check_boundaries(void) {
