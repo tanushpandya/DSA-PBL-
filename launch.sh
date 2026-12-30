@@ -26,17 +26,20 @@ mkdir -p build
 
 if [[ "$REBUILD" == "1" || ! -x "build/pbwt-studio-api" ]]; then
   echo "[1/3] Compiling C11 PBWT Studio backend..."
-  "$CC_BIN" -std=c11 -Wall -Wextra -Wpedantic -O2 -Iinclude -Ibench -Isrc \
+  "$CC_BIN" -std=c11 -Wall -Wextra -Wpedantic -O2 -Ic/core -Ic/api \
     -o build/pbwt-studio-api \
-    src/studio_api.c src/studio_json.c src/top_k.c src/tree.c src/number.c \
-    src/panel.c src/pbwt.c src/query.c bench/brute_force.c
+    c/api/studio_api.c c/api/studio_json.c c/api/studio_api_common.c \
+    c/api/studio_handler_benchmark.c c/api/studio_handler_dataset.c \
+    c/api/studio_handler_matches.c c/api/studio_handler_ranking.c \
+    c/api/studio_handler_trace.c c/api/studio_handler_tree.c \
+    c/core/panel.c c/core/matching.c c/core/top_k.c c/core/tree.c
 fi
 
 if [[ "$REBUILD" == "1" || ! -x "build/pbwt" ]]; then
-  "$CC_BIN" -std=c11 -Wall -Wextra -Wpedantic -O2 -Iinclude -Ibench -Isrc \
+  "$CC_BIN" -std=c11 -Wall -Wextra -Wpedantic -O2 -Ic/core -Ic/cli \
     -o build/pbwt \
-    src/main.c src/top_k.c src/tree.c src/number.c \
-    src/panel.c src/pbwt.c src/query.c bench/brute_force.c
+    c/cli/pbwt_cli.c c/cli/number.c c/core/panel.c c/core/matching.c \
+    c/core/top_k.c c/core/tree.c
 fi
 
 if [[ ! -d "frontend/node_modules" ]]; then

@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="680" viewBox="0 0 1120 680" role="img" aria-labelledby="title desc">
+  <title id="title">PBWT Studio codebase architecture</title>
+  <desc id="desc">Browser workspace communicates through the Node HTTP bridge with a modular C JSON API and algorithm modules. Dataset conversion tools provide VCF metadata and binary panels.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#48545e"/></marker>
+    <style>
+      .box { fill: #ffffff; stroke: #58656f; stroke-width: 1.5; }
+      .head { fill: #e9eef1; stroke: #58656f; stroke-width: 1.5; }
+      .title { font: 600 17px Arial, sans-serif; fill: #182127; }
+      .text { font: 14px Arial, sans-serif; fill: #25313a; }
+      .small { font: 12px Arial, sans-serif; fill: #46525a; }
+      .flow { fill: none; stroke: #48545e; stroke-width: 2; marker-end: url(#arrow); }
+      .data { fill: none; stroke: #74818a; stroke-width: 1.6; stroke-dasharray: 6 4; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect width="1120" height="680" fill="#f5f6f7"/>
+  <text x="36" y="38" class="title" font-size="22">PBWT Studio · Component and data flow</text>
+
+  <rect x="35" y="75" width="300" height="250" rx="3" class="box"/>
+  <rect x="35" y="75" width="300" height="40" class="head"/>
+  <text x="54" y="101" class="title">Browser · frontend/src</text>
+  <text x="56" y="145" class="text">App.tsx</text><text x="175" y="145" class="small">loads fixture list</text>
+  <text x="56" y="177" class="text">SingleWorkspace.tsx</text><text x="56" y="198" class="small">dataset picker · haplotype view · sort</text>
+  <text x="56" y="230" class="text">api.ts</text><text x="175" y="230" class="small">typed HTTP requests</text>
+  <text x="56" y="262" class="text">SimilarityDendrogram.tsx</text>
+  <text x="56" y="291" class="small">renders timing results and selectable tree nodes</text>
+
+  <rect x="405" y="75" width="300" height="250" rx="3" class="box"/>
+  <rect x="405" y="75" width="300" height="40" class="head"/>
+  <text x="424" y="101" class="title">HTTP bridge · server/</text>
+  <text x="426" y="145" class="text">server.mjs</text><text x="548" y="145" class="small">routes + static files</text>
+  <text x="426" y="177" class="text">config.mjs</text><text x="548" y="177" class="small">paths + fixture catalog</text>
+  <text x="426" y="209" class="text">http_utils.mjs</text><text x="426" y="230" class="small">JSON body handling and responses</text>
+  <text x="426" y="262" class="text">c_backend.mjs</text><text x="548" y="262" class="small">spawns C process, returns JSON</text>
+  <text x="426" y="294" class="text">inspector.mjs</text><text x="548" y="294" class="small">source snippets and benchmark info</text>
+
+  <rect x="775" y="75" width="310" height="250" rx="3" class="box"/>
+  <rect x="775" y="75" width="310" height="40" class="head"/>
+  <text x="794" y="101" class="title">C JSON API · c/api/</text>
+  <text x="796" y="145" class="text">studio_api.c</text><text x="917" y="145" class="small">action dispatch</text>
+  <text x="796" y="177" class="text">studio_api_common.c</text><text x="796" y="198" class="small">panel parsing · shared writers · timers</text>
+  <text x="796" y="230" class="text">studio_handler_*.c</text>
+  <text x="796" y="253" class="small">dataset · trace · matches · ranking</text>
+  <text x="796" y="274" class="small">tree · benchmark</text>
+  <text x="796" y="303" class="small">studio_json.c parses request fields</text>
+
+  <path d="M335 190 H397" class="flow"/><text x="347" y="178" class="small">HTTP/JSON</text>
+  <path d="M705 190 H767" class="flow"/><text x="714" y="178" class="small">stdin JSON</text>
+  <path d="M767 235 H713" class="data"/><text x="719" y="252" class="small">stdout JSON</text>
+  <path d="M397 235 H343" class="data"/>
+
+  <rect x="255" y="395" width="610" height="190" rx="3" class="box"/>
+  <rect x="255" y="395" width="610" height="40" class="head"/>
+  <text x="274" y="421" class="title">Algorithm and data modules · C11</text>
+  <text x="278" y="465" class="text">panel.c</text><text x="382" y="465" class="small">validation + column-major alleles</text>
+  <text x="278" y="495" class="text">matching.c</text><text x="382" y="495" class="small">PBWT + brute-force matchers</text>
+  <text x="278" y="525" class="text">top_k.c · tree.c</text><text x="452" y="525" class="small">heap ranking + distances/tree/graph/hash index</text>
+  <text x="278" y="555" class="text">panel.c</text><text x="382" y="555" class="small">panel loading and validation</text>
+  <path d="M930 325 V359 H560 V387" class="flow"/><text x="722" y="351" class="small">calls C algorithms</text>
+
+  <rect x="35" y="395" width="175" height="190" rx="3" class="box"/>
+  <rect x="35" y="395" width="175" height="40" class="head"/>
+  <text x="53" y="421" class="title">Terminal · c/cli/</text>
+  <text x="54" y="469" class="text">pbwt_cli.c</text>
+  <text x="54" y="493" class="small">interactive + batch commands</text>
+  <text x="54" y="529" class="text">benchmark.c</text>
+  <text x="54" y="553" class="small">uses the same core functions</text>
+  <path d="M210 485 H247" class="flow"/>
+
+  <rect x="910" y="395" width="175" height="190" rx="3" class="box"/>
+  <rect x="910" y="395" width="175" height="40" class="head"/>
+  <text x="928" y="421" class="title">Data tools</text>
+  <text x="929" y="469" class="text">vcf_to_panel.py</text>
+  <text x="929" y="493" class="small">VCF → panel + metadata</text>
+  <text x="929" y="529" class="text">panel_to_alleles.py</text>
+  <text x="929" y="553" class="small">panel → labelled alleles</text>
+  <path d="M902 485 H873" class="data"/>
+
+  <text x="37" y="630" class="small">Solid arrows: request/execution. Dashed arrows: result/data. make studio-api builds the C executable; launch.sh starts this bridge and serves the frontend.</text>
+</svg>

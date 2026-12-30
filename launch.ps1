@@ -28,17 +28,20 @@ $CliBin = Join-Path $Root "build\pbwt.exe"
 
 if ($Rebuild -or -not (Test-Path $StudioBin)) {
     Write-Host "[1/3] Compiling C11 PBWT Studio backend..." -ForegroundColor Cyan
-    & gcc -std=c11 -Wall -Wextra -Wpedantic -O2 -Iinclude -Ibench -Isrc -o $StudioBin `
-        src/studio_api.c src/studio_json.c src/top_k.c src/tree.c src/number.c `
-        src/panel.c src/pbwt.c src/query.c bench/brute_force.c
+    & gcc -std=c11 -Wall -Wextra -Wpedantic -O2 -Ic/core -Ic/api -o $StudioBin `
+        c/api/studio_api.c c/api/studio_json.c c/api/studio_api_common.c `
+        c/api/studio_handler_benchmark.c c/api/studio_handler_dataset.c `
+        c/api/studio_handler_matches.c c/api/studio_handler_ranking.c `
+        c/api/studio_handler_trace.c c/api/studio_handler_tree.c `
+        c/core/panel.c c/core/matching.c c/core/top_k.c c/core/tree.c
     if ($LASTEXITCODE -ne 0) { throw "Failed to compile pbwt-studio-api.exe" }
 }
 
 if ($Rebuild -or -not (Test-Path $CliBin)) {
     Write-Host "[1/3] Compiling existing CLI binary (build/pbwt.exe)..." -ForegroundColor Cyan
-    & gcc -std=c11 -Wall -Wextra -Wpedantic -O2 -Iinclude -Ibench -Isrc -o $CliBin `
-        src/main.c src/top_k.c src/tree.c src/number.c `
-        src/panel.c src/pbwt.c src/query.c bench/brute_force.c
+    & gcc -std=c11 -Wall -Wextra -Wpedantic -O2 -Ic/core -Ic/cli -o $CliBin `
+        c/cli/pbwt_cli.c c/cli/number.c c/core/panel.c c/core/matching.c `
+        c/core/top_k.c c/core/tree.c
     if ($LASTEXITCODE -ne 0) { throw "Failed to compile pbwt.exe" }
 }
 

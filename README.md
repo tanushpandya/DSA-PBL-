@@ -2,11 +2,13 @@
 
 ## PBWT Studio — Haplotype Similarity Analysis (Interactive GUI)
 
-**PBWT Studio** extends our C11 Positional Burrows–Wheeler Transform (PBWT) project into an interactive scientific workstation designed for our RVCE Semester III Data Structures (`IS233AI`) SEE practical evaluation. All data structures and algorithms continue to execute strictly in C, while the Node.js bridge (`server/server.mjs`) and React + TypeScript + Vite frontend (`frontend/`) provide step-by-step visualization and live memory/array inspection.
+**PBWT Studio** pairs a C11 Positional Burrows–Wheeler Transform (PBWT) implementation with a focused React workspace and Node HTTP bridge. The workspace selects and displays haplotype panels, compares PBWT with brute force, and builds a similarity tree.
 
 ### Quick Launch (Classroom / Demo Ready)
 
-**Prerequisites:** A C11 compiler (`gcc` / `clang`) and Node.js 18+.
+**Prerequisites:** A C11 compiler (`gcc` / `clang`) and Node.js 18+. The default panels and metadata are bundled, so no dataset download is needed to run the demo.
+
+The optional source VCF is available from IGSR if you want to regenerate datasets; see the [dataset guide](tools/genomics/README.md).
 
 #### Windows (PowerShell)
 ```powershell
@@ -21,6 +23,9 @@ chmod +x launch.sh
 ```
 Then open `http://127.0.0.1:4173`.
 
+After changing source files, rebuild existing binaries and the frontend bundle with
+`REBUILD=1 ./launch.sh` (Linux/macOS) or `.\launch.ps1 -Rebuild` (PowerShell).
+
 #### Development Mode (Optional Hot Reload)
 ```sh
 # Terminal 1: compile C backend & start API bridge on :4173
@@ -31,40 +36,34 @@ node server/server.mjs
 npm --prefix frontend run dev
 ```
 
-### PBWT Studio Architecture & C Source Mapping
+### Single-page workspace modules
 
-| GUI Module | What It Demonstrates | C Source & Structures |
+| Workspace area | Responsibility | Source |
 | --- | --- | --- |
-| **Overview** | Active dataset summary, panel preview, and compact cards for PBWT Arrays, Min-Heap, Distance Matrix, and Similarity Tree | `HaplotypePanel`, `PbwtColumn`, `MatchHeap`, `Distances`, `TreeNode` |
-| **Dataset Lab** | Manual binary editor, all 16 bundled fixtures, custom `.txt` upload, C synthetic generator, and interactive `index = site * row_count + row` 1D memory grid | `src/panel.c` (`panel_load_buffer`), `include/panel.h`, `tools/sample_gen.c` |
-| **PBWT Arrays** | Step-by-step stable partitioning (`0`s before `1`s), `current` / `next` buffer swapping (`O(M)` space), running divergence trackers, and rank-by-rank micro-steps | `src/pbwt.c` (`pbwt_step_traced`), `src/pbwt_internal.h` (`PbwtColumn`) |
-| **Match Explorer** | Callback-streamed maximal exact matches (`PbwtMatchSink`), filtering, pagination, sequence alignment view, and maximality boundary proof | `src/query.c` (`pbwt_find_matches`), `bench/brute_force.c`, `include/pbwt.h` (`PbwtMatch`) |
-| **Top-K Heap** | Synchronized binary tree + contiguous array view of `MatchHeap`, animated `INSERT`, `SIFT_UP_SWAP`, `ROOT_COMPARE`, `ROOT_REPLACE`, `SIFT_DOWN_SWAP`, `REJECT`, `FINAL_POP` | `src/top_k.c` (`top_k_find_matches_traced`, `MatchHeap`), `include/top_k.h` |
-| **Nearest Match** | Callback-based `O(1)` best-match tracking (`keep_nearest()`) with tie-breaking trace (does not use heap or k-NN) | `src/main.c` (`NearestMatch`), `src/query.c` |
-| **Similarity Tree** | `M × M` pairwise distance matrix (`1 - longest_run / W`), animated average-linkage clustering, zoomable SVG dendrogram, and `TreeNode[2M - 1]` table | `src/tree.c` (`haplotype_tree_compute_traced`, `Distances`), `include/tree.h` (`TreeNode`) |
-| **Benchmarks** | Supporting runtime & operation-count comparison (`clock_gettime` inside C) plus historical `500`/`5,000`/`50,000` report results | `bench/benchmark.c`, `bench/brute_force.c`, `report/benchmark.txt` |
-| **DS Inspector** | Collapsible side drawer showing actual C struct declarations from repository files alongside live runtime values | `GET /api/inspector` reading `include/*.h`, `src/*.c`, `bench/*.h` |
+| Dataset and haplotypes | Select a fixture or upload a panel with optional VCF metadata; toggle binary or allele display; view 40, 80, 160, or all sites; switch between marker sorting and final PBWT order | frontend/src/pages/SingleWorkspace.tsx, frontend/src/utils/panelMetadata.ts |
+| Search and timing | Run PBWT and brute force for a selected row and display measured C runtime, match count, and runtime difference | c/api/studio_handler_matches.c, c/core/matching.c |
+| Similarity tree | Use the right workspace area for the SVG tree; leaves show compact row or haplotype labels | c/api/studio_handler_tree.c, c/core/tree.c, frontend/src/components/SimilarityDendrogram.tsx |
+| HTTP bridge | Serve the frontend, load fixtures, and launch the C JSON process for each request | server/server.mjs, server/c_backend.mjs |
 
-### Studio API Endpoints (`server/server.mjs` → `build/pbwt-studio-api`)
+### API endpoints
 
-- `GET /api/health` — Backend binary and static build status
-- `GET /api/fixtures` & `GET /api/fixtures/:id` — Bundled repository fixtures validated in C
-- `GET /api/inspector` — Live C struct declarations extracted from repo source files
-- `GET /api/historical-benchmarks` — Recorded measurements from `report/benchmark.txt`
-- `POST /api/dataset/validate` & `POST /api/dataset/generate` — Panel validation & synthetic generation in C
-- `POST /api/pbwt/trace` — Instrumented `pbwt_step_traced()` frames (bounded to `M <= 128`, 64-marker windows)
-- `POST /api/matches` — Paginated `pbwt_find_matches()` / `brute_force_find_matches()` results
-- `POST /api/top-k` — Instrumented `MatchHeap` trace events & final sorted Top-K output
-- `POST /api/nearest` — Callback best-match replacement trace
-- `POST /api/tree` — Distance matrix, merge steps, and `TreeNode` array (`M <= 64`)
-- `POST /api/benchmark` — Multi-repetition C timing, verification, and operation counters
+- GET /api/health — C backend and static build status
+- GET /api/fixtures and GET /api/fixtures/:id — List and load bundled panels with optional metadata
+- GET /api/inspector — C declarations extracted from source files
+- GET /api/historical-benchmarks — Recorded results from report/benchmark.txt
+- POST /api/dataset/validate and POST /api/dataset/generate — Panel validation and synthetic generation
+- POST /api/pbwt/trace — PBWT trace frames (bounded to 128 rows and 64 markers)
+- POST /api/matches — PBWT or brute-force match results
+- POST /api/top-k and POST /api/nearest — Ranking and nearest-match operations
+- POST /api/tree — Pairwise distances, clustering nodes, graph adjacency, and duplicate-row index (up to 64 rows)
+- POST /api/benchmark — Repeated C timing and correctness verification
 
-### Known Studio Visualization Limits & Troubleshooting
+### Limits and troubleshooting
 
-- **Visualization Bounds:** Step-by-step PBWT animation is capped at `M <= 128` haplotypes and 64-marker windows (`windowEnd - windowStart <= 64`) to keep browser traces responsive; Similarity Tree clustering is capped at `M <= 64` due to `O(M²)` distance matrix and `O(M³)` merge complexity. Larger panels run cleanly in **Match Explorer** and **Benchmarks**.
-- **Scope:** Accepts normalized `M N` binary haplotype panels (`0` / `1` alleles). It does not parse raw `.vcf` files directly or perform clinical genomic interpretation.
-- **Windows `gcc` not on PATH:** `launch.ps1` checks `C:\msys64\ucrt64\bin\gcc.exe` automatically. If GCC is installed elsewhere, add its `bin` folder to `PATH`.
-- **Port 4173 already in use:** Pass a custom port: `.\launch.ps1 -Port 4180` (or `PORT=4180 ./launch.sh`).
+- Similarity tree: C clustering is capped at 64 rows because it uses an O(M²) distance matrix and O(M³) clustering. The workspace sends an evenly spaced 64-row sample for larger panels.
+- Input: the app reads normalized M N binary panels. Use the VCF conversion scripts for phased biallelic SNP data; direct VCF parsing is not performed in the C engine.
+- Windows compiler: launch.ps1 checks the MSYS2 UCRT64 GCC location. Add another GCC directory to PATH if needed.
+- Port conflict: use port 4180 with launch.ps1 or PORT=4180 ./launch.sh.
 
 ---
 
@@ -75,25 +74,22 @@ The CLI uses the positional Burrows–Wheeler transform (PBWT) and its divergenc
 ## Repository layout
 
 For a hands-on tour of the implementation, see the [code walkthrough](docs/code-walkthrough.md).
+For the current application architecture, block diagram, and request execution flow, see the [codebase architecture guide](docs/codebase-architecture.md).
+For a student-focused guide to the C backend, its data structures, and build targets, see the [C backend guide](docs/c-backend-guide.md).
 
 ```text
-├── include/                Shared panel and match interfaces
-├── src/
-│   ├── main.c              Interactive menu and batch commands
-│   ├── number.c            Parse numeric CLI arguments
-│   ├── panel.c             Read and validate the normalized panel
-│   ├── pbwt.c              Update PBWT order and divergence at each marker
-│   ├── pbwt_internal.h     PBWT state and marker-update interface
-│   ├── query.c             Emit exact match intervals
-│   ├── top_k.c             Keep the longest matches in a binary min-heap
-│   └── tree.c              Build and print the average-linkage tree
-├── bench/                  Independent brute-force scanner and benchmark driver
-├── tools/                  Seeded synthetic panel generator
-├── tests/                  Regression checks and expected results
-├── docs/                   Hands-on code walkthrough
-├── report/                 Benchmark results and reproduction commands
-├── .clang-format
-└── Makefile
+├── c/
+│   ├── core/                PBWT, matching, tree, panel, and shared C types
+│   ├── cli/                 Terminal programs that call the core
+│   └── api/                 JSON process wrapper and endpoint handlers
+├── server/                  HTTP wrapper that starts the C API process
+├── frontend/                Browser UI and API client
+├── data/                    Bundled phased panel and metadata
+├── tools/                   VCF converters and Python utilities
+├── tests/                   Regression checks and fixtures
+├── docs/                    Reading guides, architecture flow, and SVG diagram
+├── report/                  Benchmark results and reproduction commands
+└── Makefile                 Build commands for each C entry point
 ```
 
 ## Implemented features
@@ -102,9 +98,21 @@ For a hands-on tour of the implementation, see the [code walkthrough](docs/code-
 - **Exact and nearest matching:** report maximal aligned runs using zero-based, half-open marker intervals.
 - **Top-`K` matching:** retain the longest qualifying matches in a bounded binary min-heap.
 - **Independent brute-force reference:** compare match output and measure runtime against PBWT.
-- **Similarity tree:** cluster rows by average linkage over their longest shared runs in a selected marker window.
+- **Similarity tree:** set pair distance to `1 - longest exact run / window length`, then cluster with size-weighted average linkage. The SVG offers linear or power (`t²`) spacing while keeping true distance tick labels.
+- **Similarity graph:** expose pairs below a selected normalized distance threshold as a compact adjacency list.
+- **Duplicate-row hash index:** `c/core/tree.c` uses an open-addressed hash table to map identical haplotype sequences in the selected marker window to representative rows.
 
-Keep the order and divergence updates together because both arrays change in the same marker sweep. The shared interfaces are [the panel loader](include/panel.h), [the PBWT matcher](include/pbwt.h), and [the brute-force matcher](bench/brute_force.h).
+## Real phased genotype data
+
+The default demo uses 64 phased haplotypes across 8,192 chromosome 20 SNPs from 32 1000 Genomes Phase 3 individuals: eight each from ACB, CHS, GBR, and PUR (representing AFR, EAS, EUR, and AMR superpopulations). The complete chromosome 20 panel for four samples and the smaller 8 × 512 preview are also in the dataset menu.
+
+The case study asks whether longest exact haplotype-sharing runs are descriptively longer within these selected populations than across them. At minimum length 12, the C PBWT and an independent direct scan agree on all 269,356 maximal intervals across 2,016 haplotype pairs. Mean longest run is 908.2 markers within populations versus 755.9 across populations (20.2% longer; cross-individual pairs only). This is exploratory—not a significance test, clinical result, or individual-ancestry inference. Reproduce the check with `make validate-real-data`; the source VCF is optional and can be downloaded from IGSR for regeneration.
+
+For an upload walkthrough, choose the [8 × 32 panel](data/upload-demo/1000genomes-chr20-upload-demo.txt), [variant metadata](data/upload-demo/1000genomes-chr20-upload-demo.variants.tsv), and [haplotype labels](data/upload-demo/1000genomes-chr20-upload-demo.haplotypes.tsv) together in the file picker. The [dataset guide](tools/genomics/README.md) explains the tree merge-distance formula and validation details. For phased biallelic VCF conversion, see [`tools/vcf_to_panel.py`](tools/vcf_to_panel.py) and [`tools/panel_to_alleles.py`](tools/panel_to_alleles.py).
+
+In the panel, `0` means that marker's VCF REF and `1` means its ALT. A diploid individual is represented by two phased rows, one per chromosome copy. **REF/ALT** display uses per-marker variant metadata to show the true bases. The separate **ATGC (2-bit)** display packs each adjacent pair of bits as `00→A`, `01→T`, `10→G`, `11→C`; for an odd number of markers, it pads the final pair with `0`. This is a reversible display encoding, not the biological REF/ALT sequence, and padding does not change the panel or analysis.
+
+Keep the order and divergence updates together because both arrays change in the same marker sweep. The shared interfaces are [the panel loader](c/core/panel.h) and [the matching algorithms](c/core/matching.h).
 
 For changes to either matcher, run `make test` and `make format-check` before merging. The suite compares both matchers against the same expected records. Recheck exact output before recording new benchmark results.
 
@@ -117,7 +125,7 @@ For changes to either matcher, run `make test` and `make format-check` before me
 | Exact-match reporting | `PbwtMatch` record and `PbwtMatchSink` callback | The two original row IDs and the `[start, end)` interval. Emit one record at a time to the CLI or benchmark. |
 | Brute-force matcher and benchmark | A run-start index for the current pair, a growable array of `PbwtMatch` records for correctness checks, and a scalar count for timed runs | Scan each pair independently. Sort and compare stored intervals on small panels. Count emitted records during performance measurements. |
 | Top-K matches | Binary min-heap | Retains up to `K` matches with the weakest candidate at the root. |
-| Similarity tree | Distance matrix and binary tree | Stores cluster distances and one node per merge with child IDs, merge distance, and cluster size. |
+| Similarity tree | Distance matrix, merge tree, and open-addressed hash table | Stores average-linkage distances, one node per merge, and representative rows for duplicate haplotypes. |
 
 ## Live demo
 
@@ -221,7 +229,7 @@ Use the batch commands for scripts. The match and nearest commands write plain T
 - The CLI reads this normalized binary text format and reports numeric row and marker indices. If you prepare a panel from VCF, perform the conversion separately and keep any sample and position mappings as companion files.
 - `panel_load(&panel, path)` validates the file and loads the alleles in column-major order. Read an allele with `panel.alleles[site * panel.row_count + row]`. After a successful load, the caller releases the buffer with `free(panel.alleles)`.
 - `pbwt_find_matches()` and `brute_force_find_matches()` take the same panel, positive minimum length `L`, and callback. Each emits every pair's maximal exact match of at least `L` markers once, with `row_a < row_b` and a zero-based, half-open interval `[start, end)`. A maximal run stops at a mismatch or panel boundary. Length is `end - start`. The CLI TSV uses `row_a`, `row_b`, `start`, and `end`, with the length directly recoverable from those columns.
-- At prefix end `k`, the PBWT **divergence array** stores the start `d[i]` of the longest common suffix for adjacent rows in PBWT order. The suffix length is `k - d[i]`. The query module uses the order and divergence updates to report all qualifying pairwise runs, including runs ending at the final marker. [Durbin's PBWT paper](https://doi.org/10.1093/bioinformatics/btu014)
+- At prefix end `k`, the PBWT **divergence array** stores the start `d[i]` of the longest common suffix for adjacent rows in PBWT order. The suffix length is `k - d[i]`. The matching module uses the order and divergence updates to report all qualifying pairwise runs, including runs ending at the final marker. [Durbin's PBWT paper](https://doi.org/10.1093/bioinformatics/btu014)
 
 ```text
 3 5
@@ -234,7 +242,7 @@ With `L = 2`, the expected records are `(0, 1, 0, 2)`, `(0, 1, 3, 5)`, and `(0, 
 
 After processing the first three markers (`k = 3`), the expected order is `[0, 2, 1]`. The two adjacent divergence entries are `d[1] = 1` and `d[2] = 3`. Rows `0` and `2` share the suffix `10`, and rows `2` and `1` share an empty suffix.
 
-Run `make test` to check the C implementations against the independent Python references and saved traces. The suite covers 19,800 exhaustive panel-and-threshold combinations, 256 seeded panels, 85 named matching cases, and 22 malformed panels. The [testing procedure](tests/testing-procedure.txt) describes the suite and how to reproduce a single case.
+Run `make test` to check PBWT order and divergence after each marker, compare C PBWT matches with the independent brute-force matcher, and check against Python references and saved traces. The suite covers 5,050 exhaustive panels with 19,800 match thresholds, 256 seeded panels, 85 named matching cases, and 22 malformed panels. The [testing procedure](tests/testing-procedure.txt) describes the suite and how to reproduce a single case.
 
 ## Mandatory benchmark
 
@@ -297,7 +305,7 @@ Use `make format` to apply the repository's clang-format settings and `make form
 
 - **PBWT edge cases.** Naseri, Zhi, and Zhang (2019) discuss duplicate rows, the last PBWT block, and matches reaching the final marker. Section 3.3 of the 2025 preprint by Tang, Sanaullah, Zhi, and Zhang describes the inclusive length cutoff and reporting across next-allele groups. [Multi-allelic PBWT paper](https://doi.org/10.1186/s12859-019-2821-6) · [Haplotype-based Parallel PBWT](https://pmc.ncbi.nlm.nih.gov/articles/PMC11838561/)
 - **Malformed input cases.** The VCF genotype conventions informed tests for missing alleles, additional alternate alleles, and phased and unphased genotype strings appearing in the normalized binary input. [VCF 4.5 specification, §1.6.2](https://samtools.github.io/hts-specs/VCFv4.5.pdf) · [Malformed fixture inputs](tests/fixtures/edge/invalid-panels.tsv)
-- **Project test data.** The small panels were written for this project, and the bundled `64 × 512` panel was generated with Python’s `random.Random(2014)`. The Python checks validate the expected records by scanning each pair directly and independently recomputing PBWT order by sorting reversed prefixes. The scaling measurements use synthetic panels from the project’s C generator. [Fixture guide](tests/fixtures/edge/README.md) · [Python reference checks](tests/check_fixtures.py) · [Benchmark generator](tools/sample_gen.c) · [Benchmark report](report/benchmark.txt)
+- **Project test data.** The small panels were written for this project, and the bundled `64 × 512` panel was generated with Python’s `random.Random(2014)`. The Python checks validate the expected records by scanning each pair directly and independently recomputing PBWT order by sorting reversed prefixes. The scaling measurements use synthetic panels from the project’s C generator. [Fixture guide](tests/fixtures/edge/README.md) · [Python reference checks](tests/check_fixtures.py) · [Benchmark generator](c/cli/sample_gen.c) · [Benchmark report](report/benchmark.txt)
 
 ### Credits
 

@@ -3,6 +3,7 @@
 import json
 import re
 import subprocess
+import sys
 import tempfile
 from collections import defaultdict
 from pathlib import Path
@@ -178,9 +179,57 @@ def check_benchmark():
     print("Checked reproducible synthetic generation and both benchmark modes.")
 
 
+def check_vcf_converter_annotations():
+    converter = ROOT / "tools/vcf_to_panel.py"
+    with tempfile.TemporaryDirectory() as directory:
+        folder = Path(directory)
+        vcf = folder / "tiny.vcf"
+        panel = folder / "tiny.txt"
+        labels = folder / "tiny.haplotypes.tsv"
+        sample_metadata = folder / "samples.tsv"
+        vcf.write_text(
+            "##fileformat=VCFv4.2\n"
+            "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\tS2\n"
+            "20\t1\t.\tA\tC\t.\tPASS\t.\tGT\t0|1\t1|0\n"
+            "20\t2\t.\tT\tG\t.\tPASS\t.\tGT\t1|1\t0|0\n",
+            encoding="ascii",
+        )
+        sample_metadata.write_text(
+            "sample\tpop\tsuper_pop\tgender\n"
+            "S1\tGBR\tEUR\tmale\n"
+            "S2\tCHS\tEAS\tfemale\n",
+            encoding="ascii",
+        )
+        run(
+            sys.executable,
+            converter,
+            vcf,
+            panel,
+            "--rows",
+            labels,
+            "--samples",
+            "S1",
+            "S2",
+            "--sample-metadata",
+            sample_metadata,
+            "--max-sites",
+            0,
+        )
+        assert panel.read_text(encoding="ascii") == "4 2\n01\n11\n10\n00\n"
+        assert labels.read_text(encoding="ascii") == (
+            "row\tsample\thaplotype\tpop\tsuper_pop\n"
+            "0\tS1\t1\tGBR\tEUR\n"
+            "1\tS1\t2\tGBR\tEUR\n"
+            "2\tS2\t1\tCHS\tEAS\n"
+            "3\tS2\t2\tCHS\tEAS\n"
+        )
+    print("Checked VCF conversion and population labels for real-data display.")
+
+
 if __name__ == "__main__":
     check_matches()
     check_traces()
     check_loader_and_menu()
     check_queries_and_tree()
     check_benchmark()
+    check_vcf_converter_annotations()
